@@ -33,7 +33,28 @@ jobs:
           cat $M
       - name: Build the APK
         working-directory: src/hub/android-app/android
-        run: ./gradlew assembleDebug --no-daemon
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/mirror.gradle <<'EOF2'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def swap = { repos ->
+            repos.all { repo ->
+              if (repo instanceof MavenArtifactRepository && repo.url.toString().contains('repo.maven.apache.org')) { repo.url = mirror }
+            }
+          }
+          beforeSettings { settings -> swap(settings.pluginManagement.repositories) }
+          allprojects {
+            swap(buildscript.repositories)
+            swap(repositories)
+          }
+          EOF2
+          for i in 1 2 3; do
+            ./gradlew assembleDebug --no-daemon && exit 0
+            echo "Attempt $i failed, trying again..."
+            if [ "$i" = "2" ]; then rm -f ~/.gradle/init.d/mirror.gradle; fi
+            sleep 30
+          done
+          exit 1
       - name: Keep the APK
         run: cp src/hub/android-app/android/app/build/outputs/apk/debug/app-debug.apk Hub.apk
       - uses: actions/upload-artifact@v4
